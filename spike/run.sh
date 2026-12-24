@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Can forks of one warm virtax machine be separate Kubernetes nodes? README.md lists the questions.
-set -euo pipefail
+set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.local/bin:$PATH"
 if [ -z "${VIRTAX_API:-}" ]; then
@@ -28,12 +28,15 @@ failed() {
   local code=$?
   trap - ERR
   echo "FAILED with $code at line $1"
+  set +e
+  say "inside the server"
+  inside server sh -c 'ps | head -40; cat /proc/mounts | cut -c1-160; ls /sys/fs/cgroup; ip addr; free; k3s kubectl get --raw "/readyz?verbose"'
   kube get nodes,pods -A -o wide || true
   kube get events -A --sort-by=.lastTimestamp | tail -30 || true
   for m in "${!machine[@]}"; do
     say "machine $m"
     vx machine get "${machine[$m]}" || true
-    vx machine logs "${machine[$m]}" --tail 60 || true
+    vx machine logs "${machine[$m]}" --tail 120 || true
   done
   exit "$code"
 }
@@ -78,7 +81,7 @@ machine[server]=$(vx machine create "$disk" --name server --cpus 2 --memory 2G -
   --command /bin/sh --command -c -- 'mount -t cgroup2 cgroup2 /sys/fs/cgroup
     exec k3s server --node-name server --node-ip '"$server_at"' --disable traefik,metrics-server,servicelb,local-storage \
       --disable-helm-controller' | jq -r .id)
-inside server sh -c 'i=0; until k3s kubectl get --raw /readyz > /dev/null 2>&1; do i=$((i+1)); [ $i -lt 180 ] || exit 1; sleep 1; done'
+inside server sh -c 'i=0; until k3s kubectl get --raw /readyz > /dev/null 2>&1; do i=$((i+1)); [ $i -lt 90 ] || exit 1; sleep 1; done'
 ready server
 took server ready_ms $(($(now) - start))
 inside server uname -r

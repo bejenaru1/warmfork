@@ -26,7 +26,7 @@ jobs:
       - name: host logs
         if: failure()
         run: |
-          sudo journalctl --no-pager -n 150 -u 'virtax-*' || true
+          sudo journalctl --no-pager -n 40 -u virtax-worker || true
           sudo dmesg | tail -40
           free -h; df -h /
       - uses: actions/upload-artifact@v4
