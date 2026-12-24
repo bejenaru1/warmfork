@@ -71,6 +71,8 @@ template() { # variant address
 rm -rf variants && mkdir -p variants/files variants/live
 for f in node.sh leave.sh; do git show "956811c:guest/$f" > "variants/files/$f"; cp "guest/$f" variants/live/; done
 start_server
+nproc; head -3 /proc/meminfo; grep -m1 "model name" /proc/cpuinfo
+: > results/host.tsv
 say "the two points"
 template files 10.64.7.21
 template live 10.64.7.22
@@ -83,12 +85,14 @@ for n in $(seq "$rounds"); do
     boot=$(vx disk copy "${disk[$variant]}" --name "$name" --json | jq -r .id)
     vx disk wait "$boot" > /dev/null
     start=$(now)
+    before=$(usage)
     machine[$name]=$(vx machine create "$boot" --point "${point[$variant]}" --name "$name" --net "eth0=$net:$address" --wait --json | jq -r .id)
     join "$name" "$address" "$secret"
     ready "$name"
     took "$name" ready_ms $(($(now) - start))
     pod "$name"
     took "$name" pod_ms $(($(now) - start))
+    used "$name" "$before"
     vx machine logs "${machine[$name]}" --tail 3000 > "results/$name.log" 2>&1
     kube delete pod "web-$name" --wait=false > /dev/null
     kube delete node "$name" > /dev/null
@@ -96,6 +100,15 @@ for n in $(seq "$rounds"); do
   done
 done
 
+# What the host did meanwhile: share of its processors in use, and share of the time in which something waited for a
+# processor, for the disk or for memory.
+usage() { awk '/^cpu /{ busy = $2 + $3 + $4 + $7 + $8 + $9; print busy, busy + $5 + $6 }' /proc/stat; cat /proc/uptime
+  for what in cpu io memory; do sed -n 's/^some.*total=//p' /proc/pressure/$what 2> /dev/null || echo 0; done; }
+used() { # name, before: a line for results/host.tsv
+  paste -sd' ' <(echo "$2") <(usage) | awk -v name="$1" '{ us = ($10 - $3) * 1e4
+    printf "%s\t%d%% of the processors\twaiting for cpu %d%%, io %d%%, memory %d%%\n", name, 100 * ($8 - $1) / ($9 - $2),
+      ($12 - $5) / us, ($13 - $6) / us, ($14 - $7) / us }' | tee -a results/host.tsv
+}
 one_of_three() { # variant name address token
   local boot
   boot=$(vx disk copy "${disk[$1]}" --name "$2" --json | jq -r .id)
@@ -110,12 +123,13 @@ say "three forks at once, in turns"
 for n in $(seq "${TOGETHER:-4}"); do
   for variant in files live; do
     secrets=(); for _ in 1 2 3; do secrets+=("$(token)"); done
-    pids=(); start=$(now)
+    pids=(); before=$(usage); start=$(now)
     for k in 1 2 3; do
       one_of_three "$variant" "$variant-three-$n-$k" "10.64.7.$((60 + n * 10 + k + 5 * (${#variant} % 2)))" "${secrets[k - 1]}" & pids+=($!)
     done
     for pid in "${pids[@]}"; do wait "$pid"; done
     took "$variant-three-$n" three_ms $(($(now) - start))
+    used "$variant-three-$n" "$before"
     for k in 1 2 3; do
       name=$variant-three-$n-$k
       kube delete pod "web-$name" --wait=false > /dev/null
