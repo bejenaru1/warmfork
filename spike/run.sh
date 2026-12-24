@@ -12,7 +12,7 @@ fi
 
 image=${K3S_IMAGE:-docker.io/rancher/k3s:v1.37.4-k3s1}
 busybox=docker.io/library/busybox:1.37
-clones=${CLONES:-3}
+clones=${CLONES:-2}
 server_at=10.64.7.10
 declare -A machine
 mkdir -p results
@@ -125,6 +125,8 @@ for n in $(seq "$clones"); do
   pod "$name"
   took "$name" pod_ms $(($(now) - start))
 done
+
+for m in cold template fork-1 fork-2; do vx machine logs "${machine[$m]}" --tail 2000 > "results/$m.log" 2>&1 || true; done
 
 say "is each fork a node of its own?"
 kube get nodes -o wide
