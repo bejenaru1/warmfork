@@ -135,10 +135,12 @@ for _ in 1 2 3; do [ -z "$(fetch web-fork-1 "$other")" ]; done
 echo "fork-1, which the policy does not name, no longer reaches the pod on fork-2"
 [ "$(fetch web-fork-3 "$other")" = web-fork-2 ]
 echo "fork-3, which it names, still does"
-for n in $(seq "$clones"); do
-  vx machine logs "${machine[fork-$n]}" --tail 5000 > "results/fork-$n.log" 2>&1
-  [ "$(grep -c 'sync of network policies failed' "results/fork-$n.log")" = 0 ]
+for m in "${!machine[@]}"; do
+  vx machine logs "${machine[$m]}" --tail 5000 > "results/$m.log" 2>&1
+  [ "$(inside "$m" iptables --version | tr -d '\r\n')" = 'iptables v1.8.11 (legacy)' ]
+  [ "$(grep -c 'sync of network policies failed' "results/$m.log")" = 0 ] || { echo "$m failed to load its rules"; false; }
 done
+echo "every node loaded its rules"
 
 say "times in ms, each from the first call"
 column -t results/times.tsv

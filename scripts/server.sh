@@ -52,9 +52,11 @@ start_server() { # more arguments for the k3s server; sets net, base and machine
   start=$(now)
   machine[server]=$(vx machine create "$disk" --name server --cpus 2 --memory 2G --net "eth0=$net:$server_at" --wait --json \
     --command /bin/sh --command -c -- 'mount -t cgroup2 cgroup2 /sys/fs/cgroup
-      export IPTABLES_MODE='"$iptables_mode"'
+      xtables-set-mode.sh -m '"$iptables_mode"'
       exec k3s server --node-name server --node-ip '"$server_at"' --disable traefik,metrics-server,servicelb,local-storage \
         --disable-helm-controller '"$*" | jq -r .id)
+  # Not kubectl yet: it is k3s too, and would choose the build of iptables if it came first.
+  for _ in $(seq 300); do inside server test -s /etc/rancher/k3s/k3s.yaml 2> /dev/null && break; sleep 0.1; done
   for _ in $(seq 60); do kube get --raw /readyz > /dev/null 2>&1 && break; sleep 1; done
   kube get --raw /readyz > /dev/null
   ready server

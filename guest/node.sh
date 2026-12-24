@@ -6,7 +6,8 @@ run=/run/warmfork
 # k3s brings two builds of iptables and picks the nf_tables one here. That one turns the NFLOG rule of the network policy
 # controller into an nf_tables log expression, which the kernel of a virtax guest is built without (CONFIG_NFT_LOG), and
 # then none of the controller's rules load. The legacy build uses xt_NFLOG, which the kernel has.
-export IPTABLES_MODE=legacy
+# Before anything of k3s runs: each of its commands, kubectl too, calls iptables as it starts, and the first call decides.
+xtables-set-mode.sh -m legacy
 grep -q ' /sys/fs/cgroup cgroup2 ' /proc/mounts || mount -t cgroup2 cgroup2 /sys/fs/cgroup
 mkdir -p /run/warmfork /opt/warmfork
 # k3s calls a node Ready moments before flannel has written its subnet. A pod that lands in between fails, and is only
