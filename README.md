@@ -59,11 +59,11 @@ In Kubernetes, warmfork lists and deletes nodes, and creates secrets in `kube-sy
 [`e2e/autoscale.sh`](e2e/autoscale.sh) runs all of it with the real virtax, k3s and Cluster Autoscaler 1.37.0, on
 GitHub's hosted runners: three pods that need a node each bring three forks, warmfork is killed and starts again, and
 with the pods gone the nodes, machines and disks go too. In three runs of 24 December 2026
-([1](https://github.com/bejenaru1/warmfork/actions/runs/51573587038),
-[2](https://github.com/bejenaru1/warmfork/actions/runs/51574229787),
-[3](https://github.com/bejenaru1/warmfork/actions/runs/51577244408)), all three pods were Ready 7.4 to 12.0 s after they
-were asked for, much as before the [change below](#what-is-running-in-the-point) (8.3 to 11.4 s). That includes 2 to 3 s until the autoscaler decides, with a scan every 2 seconds
-in place of its usual 10.
+([1](https://github.com/bejenaru1/warmfork/actions/runs/51573587038), [2](https://github.com/bejenaru1/warmfork/actions/runs/51574229787), [3](https://github.com/bejenaru1/warmfork/actions/runs/51577244408)), all
+three pods were Ready 7.4 to 12.0 s after they were asked for, much as before the
+[change below](#what-is-running-in-the-point) (8.3 to 11.4 s). [A run](https://github.com/bejenaru1/warmfork/actions/runs/51613292572)
+with network policy turned on took 10.8 and 11.8 s. All of this includes 2 to 3 s until the autoscaler decides, with a
+scan every 2 seconds in place of its usual 10.
 
 ## What is running in the point
 
@@ -94,17 +94,20 @@ One fork at a time gained in all four runs. Three at once gained only where proc
 they were 93% busy, and a live fork needed about a quarter more processor time than one of files. In two earlier runs
 three at once came out even, within 0.3 s.
 
+These runs were made with network policy off.
+
 What is left of the pod's time is mostly flannel, which first sleeps for a second before it looks whether it knows its
 own node.
 
 ## The feasibility test
 
-[`spike/run.sh`](spike/run.sh) asks four questions on a real single-node virtax:
+[`spike/run.sh`](spike/run.sh) asks five questions on a real single-node virtax:
 
 1. Does k3s run in a virtax `oci` machine?
 2. Do forks of one prepared machine join as separate nodes, each with its own name, address, pod range and machine id?
 3. Do pods on two forks reach each other, and does cluster DNS answer?
-4. How long does a fork take to become a Ready node, next to a machine booted from the image?
+4. Is a network policy enforced between pods on two forks?
+5. How long does a fork take to become a Ready node, next to a machine booted from the image?
 
 It runs on GitHub's hosted runners, see [`.github/workflows/spike.yml`](.github/workflows/spike.yml). To run it
 yourself, use an x86-64 Linux server you can throw away, with KVM and kernel 6.17 or later:
@@ -116,16 +119,18 @@ bash spike/run.sh
 
 ### Result
 
-Seconds from the first call, in [one run](https://github.com/bejenaru1/warmfork/actions/runs/51573591956) with two
+Seconds from the first call, in [one run](https://github.com/bejenaru1/warmfork/actions/runs/51613298417) with two
 booted nodes and three forks on each system:
 
 | | Ubuntu 24.04, booted | Ubuntu 24.04, forked | Ubuntu 26.04, booted | Ubuntu 26.04, forked |
 | - | - | - | - | - |
-| machine runs | 1.3 | 0.1 | 1.3 | 0.1 |
-| node is Ready | 4.2 to 4.3 | 1.7 to 2.0 | 4.3 to 4.4 | 1.6 |
-| first pod is Ready | 8.2 to 9.2 | 2.9 | 8.2 to 9.1 | 2.8 to 2.9 |
+| machine runs | 1.3 to 1.4 | 0.1 | 1.5 to 1.6 | 0.1 to 0.2 |
+| node is Ready | 4.3 to 4.9 | 1.6 to 1.8 | 4.7 to 5.5 | 2.8 to 2.9 |
+| first pod is Ready | 8.2 to 8.5 | 2.9 to 3.1 | 6.9 to 7.5 | 4.5 to 4.6 |
 
 Every fork was a node of its own, and pods on two forks reached each other by address and by service name.
+With a policy for a pod on one fork, the pod it names still got through from another fork, and one it does not name did
+not.
 
 A fork saves the machine's boot, the pull of an image the template already holds, and most of the start of the k3s agent.
 
@@ -135,10 +140,20 @@ A fork saves the machine's boot, the pull of an image the template already holds
   20 seconds looking for them.
 - k3s calls a node Ready moments before flannel has written its subnet. A pod that lands in between waits some 13 seconds
   for its second try, on booted nodes too. `guest/node.sh` has the flannel plugin wait for the file.
+- Network policy needs the legacy build of iptables. k3s brings two builds and picks the nf_tables one here. That one
+  turns the `NFLOG` rule, with which k3s logs what a policy blocks, into an nf_tables log expression, and the guest's
+  kernel 6.18.66 is built without that (`CONFIG_NFT_LOG`). The rules load all or none, so no policy was enforced.
+  [`spike/netpol.sh`](spike/netpol.sh) tries the rules one by one with both builds
+  ([run](https://github.com/bejenaru1/warmfork/actions/runs/51613303691)).
+- That choice has to be on disk before anything of k3s runs. Each k3s command, `kubectl` too, calls `iptables-restore`
+  as it starts, and the first call decides for the whole machine. An environment variable for the agent alone lost that
+  race on some runs. `guest/node.sh` runs `xtables-set-mode.sh -m legacy` first. If your k3s server is a virtax machine
+  too, do the same there.
 
 ### Known limits
 
-- The network policy controller of k3s is off: its iptables rules did not load in the guest. The cause is not known yet.
+- k3s loads a node's network policy rules after the node is Ready. The first pods on a new node can run for a moment
+  without them, as on any k3s node.
 - One virtax worker and one k3s server, on a shared CI runner. The times are for comparing, not for quoting.
 - Forks use containerd as it was configured when the point was made. After a change to the registries, prepare a new
   point.
