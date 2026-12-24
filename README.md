@@ -58,10 +58,11 @@ In Kubernetes, warmfork lists and deletes nodes, and creates secrets in `kube-sy
 `npm test` runs the service over gRPC against the fake control plane of the virtax SDK.
 [`e2e/autoscale.sh`](e2e/autoscale.sh) runs all of it with the real virtax, k3s and Cluster Autoscaler 1.37.0, on
 GitHub's hosted runners: three pods that need a node each bring three forks, warmfork is killed and starts again, and
-with the pods gone the nodes, machines and disks go too. In
-[two](https://github.com/bejenaru1/warmfork/actions/runs/51573587038)
-[runs](https://github.com/bejenaru1/warmfork/actions/runs/51574229787) of 24 December 2026, all three pods were Ready
-7.4 to 11.2 s after they were asked for. That includes 2 to 3 s until the autoscaler decides, with a scan every 2 seconds
+with the pods gone the nodes, machines and disks go too. In three runs of 24 December 2026
+([1](https://github.com/bejenaru1/warmfork/actions/runs/51573587038),
+[2](https://github.com/bejenaru1/warmfork/actions/runs/51574229787),
+[3](https://github.com/bejenaru1/warmfork/actions/runs/51577244408)), all three pods were Ready 7.4 to 12.0 s after they
+were asked for, much as before the [change below](#what-is-running-in-the-point) (8.3 to 11.4 s). That includes 2 to 3 s until the autoscaler decides, with a scan every 2 seconds
 in place of its usual 10.
 
 ## What is running in the point

@@ -41,5 +41,7 @@ start_server() { # more arguments for the k3s server; sets net, base and machine
   for _ in $(seq 60); do kube get --raw /readyz > /dev/null 2>&1 && break; sleep 1; done
   kube get --raw /readyz > /dev/null
   ready server
+  # Until the controllers have made it, every pod is refused.
+  kube wait --for=create serviceaccount/default --timeout=60s > /dev/null
   took server ready_ms $(($(now) - start))
 }
