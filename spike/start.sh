@@ -96,6 +96,35 @@ for n in $(seq "$rounds"); do
   done
 done
 
+one_of_three() { # variant name address token
+  local boot
+  boot=$(vx disk copy "${disk[$1]}" --name "$2" --json | jq -r .id)
+  vx disk wait "$boot" > /dev/null
+  machine[$2]=$(vx machine create "$boot" --point "${point[$1]}" --name "$2" --net "eth0=$net:$3" --wait --json | jq -r .id)
+  echo "${machine[$2]}" > "variants/$2"
+  join "$2" "$3" "$4"
+  ready "$2"
+  pod "$2"
+}
+say "three forks at once, in turns"
+for n in $(seq "${TOGETHER:-4}"); do
+  for variant in files live; do
+    secrets=(); for _ in 1 2 3; do secrets+=("$(token)"); done
+    pids=(); start=$(now)
+    for k in 1 2 3; do
+      one_of_three "$variant" "$variant-three-$n-$k" "10.64.7.$((60 + n * 10 + k + 5 * (${#variant} % 2)))" "${secrets[k - 1]}" & pids+=($!)
+    done
+    for pid in "${pids[@]}"; do wait "$pid"; done
+    took "$variant-three-$n" three_ms $(($(now) - start))
+    for k in 1 2 3; do
+      name=$variant-three-$n-$k
+      kube delete pod "web-$name" --wait=false > /dev/null
+      kube delete node "$name" > /dev/null
+      vx machine stop "$(cat "variants/$name")" --force > /dev/null
+    done
+  done
+done
+
 say "inside a fork, in ms from being told which node it is"
 python3 spike/start.py results | tee results/start.md
 [ -z "${GITHUB_STEP_SUMMARY:-}" ] || cat results/start.md >> "$GITHUB_STEP_SUMMARY"

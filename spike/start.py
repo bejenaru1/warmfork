@@ -23,7 +23,7 @@ for variant in ("files", "live"):
     for line in open(f"{sys.argv[1]}/times.tsv"):
         name, what, ms = line.split("\t")
         if name.startswith(variant + "-"):
-            rows.setdefault({"ready_ms": "from the create call: Ready", "pod_ms": "from the create call: first pod Ready"}[what], []).append(int(ms))
+            rows.setdefault({"ready_ms": "from the create call: Ready", "pod_ms": "from the create call: first pod Ready", "three_ms": "three at once: all three pods Ready"}[what], []).append(int(ms))
 
 print("| | files | live |\n| - | - | - |")
 for name in dict.fromkeys(name for rows in found.values() for name in rows):
