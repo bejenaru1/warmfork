@@ -49,6 +49,8 @@ In Kubernetes, warmfork lists and deletes nodes, and creates secrets in `kube-sy
 - **Removing is complete.** The machine, its boot disk and its Node object go together. The autoscaler leaves the Node
   object to the cloud, and here that is warmfork.
 - **A sweep clears what a crash leaves:** stopped machines, disks no machine has, and Node objects whose machine is gone.
+- **A fork continues where the template stopped.** The point holds a running containerd and a k3s agent that has started
+  and does not know yet which node it is. See [below](#what-is-running-in-the-point).
 - **Growing from zero uses measured numbers.** `prepare` writes what the template node really had room for on the point.
 
 ## Tests
@@ -57,9 +59,42 @@ In Kubernetes, warmfork lists and deletes nodes, and creates secrets in `kube-sy
 [`e2e/autoscale.sh`](e2e/autoscale.sh) runs all of it with the real virtax, k3s and Cluster Autoscaler 1.37.0, on
 GitHub's hosted runners: three pods that need a node each bring three forks, warmfork is killed and starts again, and
 with the pods gone the nodes, machines and disks go too. In
-[one run](https://github.com/bejenaru1/warmfork/actions/runs/51571476488) of 24 December 2026, all
-three pods were Ready 8.3 s (Ubuntu 24.04) and 10.1 s (26.04) after they were asked for. That includes the autoscaler's
-own decision, with a scan every 2 seconds in place of its usual 10.
+[two](https://github.com/bejenaru1/warmfork/actions/runs/51573587038)
+[runs](https://github.com/bejenaru1/warmfork/actions/runs/51574229787) of 24 December 2026, all three pods were Ready
+7.4 to 11.2 s after they were asked for. That includes 2 to 3 s until the autoscaler decides, with a scan every 2 seconds
+in place of its usual 10.
+
+## What is running in the point
+
+An agent of k3s takes its time to start: its process loads, and it starts containerd, looks whether it answers, and
+sleeps for a second before it looks again. None of that depends on which node it is, so it can be done before the
+capture:
+
+- **containerd keeps running.** After the template has left the cluster, `guest/node.sh` runs it apart from k3s, with the
+  configuration k3s wrote, and agents are told to use it.
+- **The next agent is started too, and is held at its first step.** k3s reads its configuration file once, before all
+  else. Here that file is a named pipe nobody has written to. `guest/leave.sh` waits until the agent blocks on it, and
+  that is the moment to capture. A fork writes its name, address and token into the pipe, and its agent goes on.
+
+A virtax fork gets a new generation id, on which its kernel reseeds its random numbers. The feasibility test checks that
+the node passwords and kubelet keys of all forks differ.
+
+[`spike/start.sh`](spike/start.sh) has forks of both kinds of point take turns on one machine: *files*, where the node was
+stopped before the capture, and *live*, as above. Medians in seconds, from
+[one run](https://github.com/bejenaru1/warmfork/actions/runs/51576378049) on two of GitHub's 4-processor runners:
+
+| | Intel Xeon 6975P-C, files | live | AMD EPYC 9V74, files | live |
+| - | - | - | - | - |
+| told its name, until the node is Ready | 2.7 | 1.1 | 3.0 | 1.6 |
+| one fork, until its first pod is Ready | 4.2 | 2.7 | 4.7 | 4.0 |
+| three forks at once, until all three pods are Ready | 5.3 | 4.2 | 6.9 | 7.7 |
+
+One fork at a time gained in all four runs. Three at once gained only where processors were left: on the slower runner
+they were 93% busy, and a live fork needed about a quarter more processor time than one of files. In two earlier runs
+three at once came out even, within 0.3 s.
+
+What is left of the pod's time is mostly flannel, which first sleeps for a second before it looks whether it knows its
+own node.
 
 ## The feasibility test
 
@@ -80,19 +115,18 @@ bash spike/run.sh
 
 ### Result
 
-Seconds from the first call, in [one run](https://github.com/bejenaru1/warmfork/actions/runs/51567584138) with two
+Seconds from the first call, in [one run](https://github.com/bejenaru1/warmfork/actions/runs/51573591956) with two
 booted nodes and three forks on each system:
 
 | | Ubuntu 24.04, booted | Ubuntu 24.04, forked | Ubuntu 26.04, booted | Ubuntu 26.04, forked |
 | - | - | - | - | - |
-| machine runs | 1.4 | 0.1 | 1.1 | 0.1 to 0.4 |
-| node is Ready | 4.9 to 5.1 | 4.2 to 4.3 | 4.1 to 4.2 | 3.6 to 3.7 |
-| first pod is Ready | 8.7 to 9.4 | 5.4 to 5.5 | 6.4 to 7.2 | 4.9 to 5.0 |
+| machine runs | 1.3 | 0.1 | 1.3 | 0.1 |
+| node is Ready | 4.2 to 4.3 | 1.7 to 2.0 | 4.3 to 4.4 | 1.6 |
+| first pod is Ready | 8.2 to 9.2 | 2.9 | 8.2 to 9.1 | 2.8 to 2.9 |
 
 Every fork was a node of its own, and pods on two forks reached each other by address and by service name.
 
-A fork saves the machine's boot and the pull of an image the template already holds. It does not yet save the start of
-the k3s agent, which is most of what is left.
+A fork saves the machine's boot, the pull of an image the template already holds, and most of the start of the k3s agent.
 
 ### What it took
 
@@ -105,6 +139,10 @@ the k3s agent, which is most of what is left.
 
 - The network policy controller of k3s is off: its iptables rules did not load in the guest. The cause is not known yet.
 - One virtax worker and one k3s server, on a shared CI runner. The times are for comparing, not for quoting.
+- Forks use containerd as it was configured when the point was made. After a change to the registries, prepare a new
+  point.
+- Treat a point like a secret. The template's credentials are deleted before the capture, but its memory is captured, and
+  what the deleted ones left in free memory is not wiped.
 - Run one warmfork per virtax cluster and group. Two would remove each other's disks while they fork.
 - A fork that was never told to join, because warmfork was killed at that moment, stays until the autoscaler's
   `--max-node-provision-time` is over and it asks for the machine to be removed.
