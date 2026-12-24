@@ -47,7 +47,7 @@ join() { # name address token
 usage() { awk '/^cpu /{ busy = $2 + $3 + $4 + $7 + $8 + $9; print busy, busy + $5 + $6 }' /proc/stat; cat /proc/uptime
   for what in cpu io memory; do sed -n 's/^some.*total=//p' /proc/pressure/$what 2> /dev/null || echo 0; done; }
 used() { # name, before: a line for results/host.tsv
-  paste -sd' ' <(echo "$2") <(usage) | awk -v name="$1" '{ us = ($10 - $3) * 1e4
+  { echo "$2"; usage; } | paste -sd' ' | awk -v name="$1" '{ us = ($10 - $3) * 1e4
     printf "%s\t%d%% of the processors\twaiting for cpu %d%%, io %d%%, memory %d%%\n", name, 100 * ($8 - $1) / ($9 - $2),
       ($12 - $5) / us, ($13 - $6) / us, ($14 - $7) / us }' | tee -a results/host.tsv
 }
