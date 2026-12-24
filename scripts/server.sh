@@ -13,7 +13,8 @@ declare -A machine
 mkdir -p results
 : > results/times.tsv
 
-now() { date +%s%3N; }
+# Milliseconds since the host started: the wall clock of a CI runner can step back.
+now() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; }
 say() { printf '\n== %s\n' "$*"; }
 took() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a results/times.tsv; }
 inside() { local m=$1; shift; vx machine exec "${machine[$m]}" -- "$@"; }
