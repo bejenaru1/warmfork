@@ -12,7 +12,7 @@ fi
 
 image=${K3S_IMAGE:-docker.io/rancher/k3s:v1.37.4-k3s1}
 busybox=docker.io/library/busybox:1.37
-clones=${CLONES:-2}
+clones=${CLONES:-3}
 server_at=10.64.7.10
 declare -A machine
 mkdir -p results
@@ -87,15 +87,18 @@ ready server
 took server ready_ms $(($(now) - start))
 inside server uname -r
 
-say "a node booted from the image"
-start=$(now)
-boot_node cold 10.64.7.21
-took cold machine_ms $(($(now) - start))
-join cold 10.64.7.21
-ready cold
-took cold ready_ms $(($(now) - start))
-pod cold
-took cold pod_ms $(($(now) - start))
+cold() { # name address: a node booted from the image, timed
+  say "$1: a node booted from the image"
+  start=$(now)
+  boot_node "$1" "$2"
+  took "$1" machine_ms $(($(now) - start))
+  join "$1" "$2"
+  ready "$1"
+  took "$1" ready_ms $(($(now) - start))
+  pod "$1"
+  took "$1" pod_ms $(($(now) - start))
+}
+cold cold-1 10.64.7.21
 
 say "the template: warm it, take its identity away, capture it"
 boot_node template 10.64.7.22
@@ -126,16 +129,19 @@ for n in $(seq "$clones"); do
   took "$name" pod_ms $(($(now) - start))
 done
 
-for m in cold template fork-1 fork-2; do vx machine logs "${machine[$m]}" --tail 2000 > "results/$m.log" 2>&1 || true; done
+# Again at the end, so that the order of the runs does not decide the comparison.
+cold cold-2 10.64.7.23
+
+for m in cold-1 template fork-1 fork-2; do vx machine logs "${machine[$m]}" --tail 2000 > "results/$m.log" 2>&1 || true; done
 
 say "is each fork a node of its own?"
 kube get nodes -o wide
 kube get nodes -o json > results/nodes.json
 jq -r '.items[] | [.metadata.name, .spec.podCIDR, .status.nodeInfo.machineID,
   (.status.addresses[] | select(.type == "InternalIP") | .address)] | @tsv' results/nodes.json | tee results/identity.tsv
-[ "$(wc -l < results/identity.tsv)" = $((clones + 2)) ]
+[ "$(wc -l < results/identity.tsv)" = $((clones + 3)) ]
 for column in 1 2 3 4; do
-  [ "$(cut -f$column results/identity.tsv | sort -u | wc -l)" = $((clones + 2)) ] || {
+  [ "$(cut -f$column results/identity.tsv | sort -u | wc -l)" = $((clones + 3)) ] || {
     echo "column $column of the identities is not unique"; false; }
 done
 
