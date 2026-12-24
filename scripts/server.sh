@@ -31,7 +31,8 @@ apply() { # a manifest from stdin
   vx machine exec "${machine[server]}" --input -- sh -c 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml exec kubectl apply -f -'
 }
 
-fetch() { kube exec "$1" -- wget -qO- -T 2 "http://$2:8080/" 2> /dev/null | tr -d '\r\n'; } # from-pod address
+# from-pod address: the answer, or nothing. No answer is no error here: a failure would run the ERR trap in "$(fetch)".
+fetch() { { kube exec "$1" -- wget -qO- -T 2 "http://$2:8080/" 2> /dev/null || true; } | tr -d '\r\n'; }
 
 only_from() { # app friend: only pods of the app "friend" may reach pods of the app
   apply <<J

@@ -52,7 +52,7 @@ web=$(kube get pod web -o 'jsonpath={.status.podIP}')
 echo "without a policy both reach the pod"
 only_from web friend
 sleep 10
-friend=$(fetch friend "$web" || true) stranger=$(fetch stranger "$web" || true)
+friend=$(fetch friend "$web") stranger=$(fetch stranger "$web")
 echo "with the policy: friend gets '$friend', stranger gets '$stranger'"
 vx machine logs "${machine[server]}" --tail 5000 > results/server.log 2>&1
 echo "failed syncs: $(grep -c 'sync of network policies failed' results/server.log || true)"
