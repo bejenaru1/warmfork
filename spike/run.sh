@@ -108,6 +108,16 @@ for column in 1 2 3 4; do
     echo "column $column of the identities is not unique"; false; }
 done
 
+say "did each fork draw secrets of its own?"
+# The agent of a fork had started before the capture. What it draws at random must still differ from fork to fork.
+for file in /etc/rancher/node/password /var/lib/rancher/k3s/agent/client-kubelet.key /var/lib/rancher/k3s/agent/serving-kubelet.key; do
+  for n in $(seq "$clones"); do inside "fork-$n" sha256sum "$file" | cut -d' ' -f1; done > results/sums
+  [ "$(grep -cE '^[0-9a-f]{64}$' results/sums)" = "$clones" ]
+  [ "$(sort -u results/sums | wc -l)" = "$clones" ] || { echo "two forks have the same $file"; false; }
+  echo "$file: $clones forks, $clones values"
+done
+rm results/sums
+
 say "do pods on two forks reach each other, and does DNS answer?"
 other=$(kube get pod web-fork-2 -o 'jsonpath={.status.podIP}')
 [ "$(kube exec web-fork-1 -- wget -qO- -T 10 "http://$other:8080/" | tr -d '\r\n')" = web-fork-2 ]
