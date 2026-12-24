@@ -1,0 +1,44 @@
+name: ci
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', spike/**]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+  autoscale:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - name: install virtax
+        run: bash scripts/install-virtax.sh
+      - name: autoscale
+        run: bash e2e/autoscale.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: autoscale-${{ matrix.os }}
+          path: results/
+          if-no-files-found: ignore

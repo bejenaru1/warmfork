@@ -18,7 +18,11 @@ while :; do
     rm -f /run/warmfork/join
     until ip -4 addr show eth0 | grep -q "inet $WF_ADDRESS/"; do sleep 0.02; done
     tr -d - < /proc/sys/kernel/random/uuid > /etc/machine-id
-    K3S_TOKEN=$WF_TOKEN k3s agent --server "$WF_SERVER" --node-name "$WF_NAME" --node-ip "$WF_ADDRESS" &
+    set -- --server "$WF_SERVER" --node-name "$WF_NAME" --node-ip "$WF_ADDRESS"
+    [ -z "${WF_PROVIDER_ID:-}" ] || set -- "$@" --kubelet-arg "provider-id=$WF_PROVIDER_ID"
+    [ -z "${WF_GROUP:-}" ] || set -- "$@" --node-label "warmfork/group=$WF_GROUP"
+    [ -z "${WF_TAINT:-}" ] || set -- "$@" --node-taint "$WF_TAINT"
+    K3S_TOKEN=$WF_TOKEN k3s agent "$@" &
     unset WF_TOKEN
     echo $! > /run/warmfork/pid
     wait $!

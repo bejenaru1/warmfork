@@ -1,0 +1,28 @@
+{
+  "name": "warmfork",
+  "version": "0.1.0",
+  "description": "A Cluster Autoscaler provider whose nodes are forks of a warm virtax machine",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "warmfork": "src/main.ts"
+  },
+  "scripts": {
+    "check": "tsc",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/proto-loader": "^0.8.1",
+    "@kubernetes/client-node": "^2.0.3",
+    "protobufjs": "^8.8.1",
+    "virtax": "^0.1.19"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

@@ -2,27 +2,10 @@
 # Can forks of one warm virtax machine be separate Kubernetes nodes? README.md lists the questions.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
-export PATH="$HOME/.local/bin:$PATH"
-if [ -z "${VIRTAX_API:-}" ]; then
-  VIRTAX_API=$(sed -nE 's/^at = "(.*)"/\1/p' cluster.toml | head -1)
-  VIRTAX_API_KEY=$(cat .virtax-state/api-key)
-  export VIRTAX_API VIRTAX_API_KEY
-fi
-[ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$VIRTAX_API_KEY"
+. scripts/server.sh
 
-image=${K3S_IMAGE:-docker.io/rancher/k3s:v1.37.4-k3s1}
 busybox=docker.io/library/busybox:1.37
 clones=${CLONES:-3}
-server_at=10.64.7.10
-declare -A machine
-mkdir -p results
-: > results/times.tsv
-
-now() { date +%s%3N; }
-say() { printf '\n== %s\n' "$*"; }
-took() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a results/times.tsv; }
-inside() { local m=$1; shift; vx machine exec "${machine[$m]}" -- "$@"; }
-kube() { inside server sh -c 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml exec kubectl "$@"' kubectl "$@"; }
 
 failed() {
   local code=$?
@@ -58,11 +41,6 @@ join() { # name address: tells a machine which node it is, with a token of its o
 }
 kube_token() { inside server k3s token create --ttl 1h | tr -d '\r\n'; }
 
-ready() { # name: until the node is Ready
-  kube wait --for=create "node/$1" --timeout=90s > /dev/null
-  kube wait --for=condition=Ready "node/$1" --timeout=90s > /dev/null
-}
-
 pod() { # node: a web server pod on that node, until it answers its probe
   kube run "web-$1" --image="$busybox" --labels="app=web-$1" \
     --overrides="{\"spec\":{\"nodeName\":\"$1\",\"terminationGracePeriodSeconds\":0}}" \
@@ -70,22 +48,7 @@ pod() { # node: a web server pod on that node, until it answers its probe
   kube wait --for=condition=Ready "pod/web-$1" --timeout=90s > /dev/null
 }
 
-say "the server"
-net=$(vx network create --name warmfork --json | jq -r .id)
-base=$(vx disk from-image "$image" --name k3s --json | jq -r .id)
-vx disk wait "$base"
-disk=$(vx disk copy "$base" --name server-boot --json | jq -r .id)
-vx disk wait "$disk" > /dev/null
-start=$(now)
-machine[server]=$(vx machine create "$disk" --name server --cpus 2 --memory 2G --net "eth0=$net:$server_at" --wait --json \
-  --command /bin/sh --command -c -- 'mount -t cgroup2 cgroup2 /sys/fs/cgroup
-    exec k3s server --node-name server --node-ip '"$server_at"' --disable traefik,metrics-server,servicelb,local-storage \
-      --disable-helm-controller --disable-network-policy' | jq -r .id)
-for _ in $(seq 60); do kube get --raw /readyz > /dev/null 2>&1 && break; sleep 1; done
-kube get --raw /readyz > /dev/null
-ready server
-took server ready_ms $(($(now) - start))
-inside server uname -r
+start_server
 
 cold() { # name address: a node booted from the image, timed
   say "$1: a node booted from the image"

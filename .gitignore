@@ -4,3 +4,4 @@ virtax-install*
 SHA256SUMS
 results/
 *.log
+node_modules/

@@ -1,0 +1,35 @@
+// The few fields of a Kubernetes v1.Node that the autoscaler needs to know of a node that does not exist yet.
+// Names and numbers are those of k8s.io/api/core/v1 and k8s.io/apimachinery.
+syntax = "proto3";
+
+package warmfork;
+
+message Node {
+  ObjectMeta metadata = 1;
+  NodeSpec spec = 2;
+  NodeStatus status = 3;
+}
+
+message ObjectMeta {
+  string name = 1;
+  map<string, string> labels = 11;
+}
+
+message NodeSpec {
+  string providerID = 3;
+}
+
+message NodeStatus {
+  map<string, Quantity> capacity = 1;
+  map<string, Quantity> allocatable = 2;
+  repeated NodeCondition conditions = 4;
+}
+
+message NodeCondition {
+  string type = 1;
+  string status = 2;
+}
+
+message Quantity {
+  string string = 1;
+}
