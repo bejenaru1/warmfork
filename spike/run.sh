@@ -132,7 +132,7 @@ done
 # Again at the end, so that the order of the runs does not decide the comparison.
 cold cold-2 10.64.7.23
 
-for m in cold-1 template fork-1 fork-2; do vx machine logs "${machine[$m]}" --tail 2000 > "results/$m.log" 2>&1 || true; done
+for m in "${!machine[@]}"; do vx machine logs "${machine[$m]}" --tail 2000 > "results/$m.log" 2>&1 || true; done
 
 say "is each fork a node of its own?"
 kube get nodes -o wide

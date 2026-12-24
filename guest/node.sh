@@ -1,6 +1,17 @@
 # The command of every node machine. It waits to be told who it is, then runs the k3s agent as that node.
 grep -q ' /sys/fs/cgroup cgroup2 ' /proc/mounts || mount -t cgroup2 cgroup2 /sys/fs/cgroup
-mkdir -p /run/warmfork
+mkdir -p /run/warmfork /opt/warmfork
+# k3s calls a node Ready moments before flannel has written its subnet. A pod that lands in between fails, and is only
+# tried again some 13 seconds later. Have the plugin wait for the file instead, for 10 seconds at most.
+ln -sf /bin/cni /opt/warmfork/flannel
+rm -f /var/lib/rancher/k3s/data/cni/flannel
+cat > /var/lib/rancher/k3s/data/cni/flannel <<'PLUGIN'
+#!/bin/sh
+i=0
+while [ ! -s /run/flannel/subnet.env ] && [ $i -lt 500 ]; do sleep 0.02; i=$((i + 1)); done
+exec /opt/warmfork/flannel
+PLUGIN
+chmod +x /var/lib/rancher/k3s/data/cni/flannel
 while :; do
   if [ -f /run/warmfork/join ]; then
     . /run/warmfork/join
