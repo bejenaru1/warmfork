@@ -11,8 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: with-1, os: ubuntu-24.04, mode: legacy, flags: '' }
-          - { name: with-2, os: ubuntu-26.04, mode: legacy, flags: '' }
+          - { name: nft-without, os: ubuntu-24.04, mode: nft, flags: --disable-network-policy }
+          - { name: legacy-without, os: ubuntu-24.04, mode: legacy, flags: --disable-network-policy }
+          - { name: legacy-with, os: ubuntu-24.04, mode: legacy, flags: '' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
