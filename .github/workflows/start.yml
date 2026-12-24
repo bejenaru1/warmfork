@@ -1,0 +1,32 @@
+name: start
+on:
+  push:
+    branches: [main, 'try/**']
+    paths: [spike/start.*, guest/**, .github/workflows/start.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: start-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: install virtax
+        run: bash scripts/install-virtax.sh
+      - name: forks in turns
+        run: bash spike/start.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: start-${{ matrix.os }}
+          path: results/
+          if-no-files-found: ignore

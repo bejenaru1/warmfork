@@ -5,3 +5,4 @@ SHA256SUMS
 results/
 *.log
 node_modules/
+variants/
