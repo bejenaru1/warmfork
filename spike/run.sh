@@ -124,7 +124,11 @@ other=$(kube get pod web-fork-2 -o 'jsonpath={.status.podIP}')
 echo "fork-1 reached the pod on fork-2 at $other"
 kube expose pod web-fork-2 --port=80 --target-port=8080 > /dev/null
 kube wait --for=condition=Available -n kube-system deployment/coredns --timeout=90s
-[ "$(kube exec web-fork-1 -- wget -qO- -T 10 http://web-fork-2.default.svc.cluster.local/ | tr -d '\r\n')" = web-fork-2 ]
+# A node learns of a new service within about a second. A connection from before that never gets through: ask anew.
+for _ in $(seq 10); do
+  answer=$(kube exec web-fork-1 -- wget -qO- -T 3 http://web-fork-2.default.svc.cluster.local/ 2> /dev/null | tr -d '\r\n') && break
+done
+[ "$answer" = web-fork-2 ]
 echo "fork-1 reached the service of fork-2 by its name"
 
 say "does a network policy hold on a fork?"
