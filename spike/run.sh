@@ -22,7 +22,7 @@ now() { date +%s%3N; }
 say() { printf '\n== %s\n' "$*"; }
 took() { printf '%s\t%s\t%s\n' "$1" "$2" "$3" | tee -a results/times.tsv; }
 inside() { local m=$1; shift; vx machine exec "${machine[$m]}" -- "$@"; }
-kube() { inside server k3s kubectl "$@"; }
+kube() { inside server sh -c 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml exec kubectl "$@"' kubectl "$@"; }
 
 failed() {
   local code=$?
@@ -30,7 +30,7 @@ failed() {
   echo "FAILED with $code at line $1"
   set +e
   say "inside the server"
-  inside server sh -c 'ps | head -40; cat /proc/mounts | cut -c1-160; ls /sys/fs/cgroup; ip addr; free; k3s kubectl get --raw "/readyz?verbose"'
+  inside server sh -c 'ps | head -40; cat /proc/mounts | cut -c1-160; ls /sys/fs/cgroup; ip addr; free'
   kube get nodes,pods -A -o wide || true
   kube get events -A --sort-by=.lastTimestamp | tail -30 || true
   for m in "${!machine[@]}"; do
@@ -59,15 +59,15 @@ join() { # name address: tells a machine which node it is, with a token of its o
 kube_token() { inside server k3s token create --ttl 1h | tr -d '\r\n'; }
 
 ready() { # name: until the node is Ready
-  kube wait --for=create "node/$1" --timeout=180s > /dev/null
-  kube wait --for=condition=Ready "node/$1" --timeout=180s > /dev/null
+  kube wait --for=create "node/$1" --timeout=90s > /dev/null
+  kube wait --for=condition=Ready "node/$1" --timeout=90s > /dev/null
 }
 
 pod() { # node: a web server pod on that node, until it answers its probe
   kube run "web-$1" --image="$busybox" --labels="app=web-$1" \
     --overrides="{\"spec\":{\"nodeName\":\"$1\",\"terminationGracePeriodSeconds\":0}}" \
     --command -- sh -c 'mkdir /www; hostname > /www/index.html; exec httpd -f -p 8080 -h /www' > /dev/null
-  kube wait --for=condition=Ready "pod/web-$1" --timeout=180s > /dev/null
+  kube wait --for=condition=Ready "pod/web-$1" --timeout=90s > /dev/null
 }
 
 say "the server"
@@ -80,8 +80,9 @@ start=$(now)
 machine[server]=$(vx machine create "$disk" --name server --cpus 2 --memory 2G --net "eth0=$net:$server_at" --wait --json \
   --command /bin/sh --command -c -- 'mount -t cgroup2 cgroup2 /sys/fs/cgroup
     exec k3s server --node-name server --node-ip '"$server_at"' --disable traefik,metrics-server,servicelb,local-storage \
-      --disable-helm-controller' | jq -r .id)
-inside server sh -c 'i=0; until k3s kubectl get --raw /readyz > /dev/null 2>&1; do i=$((i+1)); [ $i -lt 90 ] || exit 1; sleep 1; done'
+      --disable-helm-controller --disable-network-policy' | jq -r .id)
+for _ in $(seq 60); do kube get --raw /readyz > /dev/null 2>&1 && break; sleep 1; done
+kube get --raw /readyz > /dev/null
 ready server
 took server ready_ms $(($(now) - start))
 inside server uname -r
@@ -141,7 +142,7 @@ other=$(kube get pod web-fork-2 -o 'jsonpath={.status.podIP}')
 [ "$(kube exec web-fork-1 -- wget -qO- -T 10 "http://$other:8080/" | tr -d '\r\n')" = web-fork-2 ]
 echo "fork-1 reached the pod on fork-2 at $other"
 kube expose pod web-fork-2 --port=80 --target-port=8080 > /dev/null
-kube wait --for=condition=Available -n kube-system deployment/coredns --timeout=180s
+kube wait --for=condition=Available -n kube-system deployment/coredns --timeout=90s
 [ "$(kube exec web-fork-1 -- wget -qO- -T 10 http://web-fork-2.default.svc.cluster.local/ | tr -d '\r\n')" = web-fork-2 ]
 echo "fork-1 reached the service of fork-2 by its name"
 

@@ -4,8 +4,8 @@ set -u
 i=0
 while [ -f /run/warmfork/pid ] && [ $i -lt 200 ]; do sleep 0.1; i=$((i + 1)); done
 for p in /proc/[0-9]*; do
-  case "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" in
-    *containerd*) kill -9 "${p#/proc/}" ;;
+  case "$(cat "$p/comm" 2>/dev/null)" in
+    containerd*) kill -9 "${p#/proc/}" ;;
   esac
 done
 sleep 0.5
