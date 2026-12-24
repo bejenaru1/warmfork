@@ -87,6 +87,11 @@ start=$(now)
 kube scale deployment web --replicas="$want" > /dev/null
 kube wait --for=jsonpath='{.status.readyReplicas}'="$want" deployment/web --timeout=90s > /dev/null
 took "$want-pods" ready_ms $(($(now) - start))
+kube get nodes,pods -o json > results/objects.json
+kube get events -A -o json > results/events.json
+for m in $(vx machine list --label warmfork/group=small --json | grep -o 'mch_[0-9a-z]*' | sort -u); do
+  vx machine logs "$m" --tail 2000 > "results/$m.log" 2>&1 || true
+done
 kube get nodes,pods -o wide
 [ "$(forks)" = "$want" ]
 [ "$(machines)" = "$want" ]
