@@ -146,8 +146,8 @@ A fork saves the machine's boot, the pull of an image the template already holds
   [`spike/netpol.sh`](spike/netpol.sh) tries the rules one by one with both builds
   ([run](https://github.com/bejenaru1/warmfork/actions/runs/51613303691)).
 - That choice has to be on disk before anything of k3s runs. Each k3s command, `kubectl` too, calls `iptables-restore`
-  as it starts, and the first call decides for the whole machine. An environment variable for the agent alone lost that
-  race on some runs. `guest/node.sh` runs `xtables-set-mode.sh -m legacy` first. If your k3s server is a virtax machine
+  as it starts, and the first call decides for the whole machine. With only an environment variable for the k3s
+  server, a `kubectl` of the test got there first. `guest/node.sh` runs `xtables-set-mode.sh -m legacy` first. If your k3s server is a virtax machine
   too, do the same there.
 
 ### Known limits
