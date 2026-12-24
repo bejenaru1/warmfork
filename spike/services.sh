@@ -7,6 +7,16 @@ busybox=docker.io/library/busybox:1.37
 eval "$(sed -n '/^boot_node()/,/^start_server$/p' spike/run.sh | sed '$d')"
 sed -i "s/xtables-set-mode.sh -m legacy/xtables-set-mode.sh -m $iptables_mode/" guest/node.sh
 
+rules() { inside "$1" sh -c 'PATH=$PATH:/bin/aux; iptables-save -c'; }
+look() {
+  trap - ERR
+  set +e
+  echo "stopped at line $1"
+  kube get pods -A -o wide; kube get events -A --sort-by=.lastTimestamp | tail -25
+  for m in "${!machine[@]}"; do rules "$m" > "results/$m.rules"; vx machine logs "${machine[$m]}" --tail 5000 > "results/$m.log" 2>&1; done
+  exit 1
+}
+trap 'look $LINENO' ERR
 start_server $SERVER_FLAGS
 kube wait --for=create -n kube-system deployment/coredns --timeout=60s > /dev/null
 kube wait --for=condition=Available -n kube-system deployment/coredns --timeout=90s
@@ -43,6 +53,16 @@ for from in server cold fork; do
   try $from "service by name" wget -qO- -T 10 http://web-cold.default.svc.cluster.local/
 done
 } | tee results/paths.tsv
+# Which rules count the packets of a request that fails? The rest of the cluster is quiet in these seconds.
+for from in cold fork; do
+  for m in server $from; do rules $m > results/$m.before; done
+  kube exec web-$from -- nslookup kubernetes.default.svc.cluster.local 10.43.0.10 2>&1 | tail -4
+  for m in server $from; do
+    rules $m > results/$m.after
+    say "$from asks DNS by the service: rules of $m that counted"
+    diff <(grep '^\[' results/$m.before) <(grep '^\[' results/$m.after) | grep '^>' | grep -E 'KUBE-(ROUTER|POD-FW|NWPLCY|SVC|SEP|FORWARD|POSTROUTING|SERVICES)|DROP|REJECT' | cut -c1-230
+  done
+done
 for m in server cold fork; do
   say "$m"
   inside $m iptables --version

@@ -11,10 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: nft-without, mode: nft, flags: --disable-network-policy }
-          - { name: legacy-without, mode: legacy, flags: --disable-network-policy }
-          - { name: legacy-with, mode: legacy, flags: '' }
-    runs-on: ubuntu-24.04
+          - { name: with-1, os: ubuntu-24.04, mode: legacy, flags: '' }
+          - { name: with-2, os: ubuntu-26.04, mode: legacy, flags: '' }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
       IPTABLES_MODE: ${{ matrix.mode }}
