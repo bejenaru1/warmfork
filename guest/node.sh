@@ -3,6 +3,10 @@
 # The agent is started before that. It reads its configuration once, first of all, and here from a pipe that nothing has
 # been written to yet: so a point can hold an agent that has started and does not know which node it is.
 run=/run/warmfork
+# k3s brings two builds of iptables and picks the nf_tables one here. That one turns the NFLOG rule of the network policy
+# controller into an nf_tables log expression, which the kernel of a virtax guest is built without (CONFIG_NFT_LOG), and
+# then none of the controller's rules load. The legacy build uses xt_NFLOG, which the kernel has.
+export IPTABLES_MODE=legacy
 grep -q ' /sys/fs/cgroup cgroup2 ' /proc/mounts || mount -t cgroup2 cgroup2 /sys/fs/cgroup
 mkdir -p /run/warmfork /opt/warmfork
 # k3s calls a node Ready moments before flannel has written its subnet. A pod that lands in between fails, and is only

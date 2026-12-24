@@ -9,6 +9,8 @@ fi
 
 image=${K3S_IMAGE:-docker.io/rancher/k3s:v1.37.4-k3s1}
 server_at=10.64.7.10
+# The guest's kernel has no nf_tables log expression, which the network policy rules need. See guest/node.sh.
+iptables_mode=${IPTABLES_MODE:-legacy}
 declare -A machine
 mkdir -p results
 : > results/times.tsv
@@ -25,6 +27,20 @@ ready() { # name: until the node is Ready
   kube wait --for=condition=Ready "node/$1" --timeout=90s > /dev/null
 }
 
+apply() { # a manifest from stdin
+  vx machine exec "${machine[server]}" --input -- sh -c 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml exec kubectl apply -f -'
+}
+
+fetch() { kube exec "$1" -- wget -qO- -T 2 "http://$2:8080/" 2> /dev/null | tr -d '\r\n'; } # from-pod address
+
+only_from() { # app friend: only pods of the app "friend" may reach pods of the app
+  apply <<J
+{ "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": { "name": "only-$2" }, "spec": {
+  "podSelector": { "matchLabels": { "app": "$1" } }, "policyTypes": ["Ingress"],
+  "ingress": [{ "from": [{ "podSelector": { "matchLabels": { "app": "$2" } } }] }] } }
+J
+}
+
 start_server() { # more arguments for the k3s server; sets net, base and machine[server]
   local disk start
   say "the server"
@@ -36,8 +52,9 @@ start_server() { # more arguments for the k3s server; sets net, base and machine
   start=$(now)
   machine[server]=$(vx machine create "$disk" --name server --cpus 2 --memory 2G --net "eth0=$net:$server_at" --wait --json \
     --command /bin/sh --command -c -- 'mount -t cgroup2 cgroup2 /sys/fs/cgroup
+      export IPTABLES_MODE='"$iptables_mode"'
       exec k3s server --node-name server --node-ip '"$server_at"' --disable traefik,metrics-server,servicelb,local-storage \
-        --disable-helm-controller --disable-network-policy '"$*" | jq -r .id)
+        --disable-helm-controller '"$*" | jq -r .id)
   for _ in $(seq 60); do kube get --raw /readyz > /dev/null 2>&1 && break; sleep 1; done
   kube get --raw /readyz > /dev/null
   ready server

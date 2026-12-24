@@ -127,6 +127,19 @@ kube wait --for=condition=Available -n kube-system deployment/coredns --timeout=
 [ "$(kube exec web-fork-1 -- wget -qO- -T 10 http://web-fork-2.default.svc.cluster.local/ | tr -d '\r\n')" = web-fork-2 ]
 echo "fork-1 reached the service of fork-2 by its name"
 
+say "does a network policy hold on a fork?"
+[ "$(fetch web-fork-3 "$other")" = web-fork-2 ]
+only_from web-fork-2 web-fork-3
+for _ in $(seq 30); do [ -n "$(fetch web-fork-1 "$other")" ] || break; sleep 1; done
+for _ in 1 2 3; do [ -z "$(fetch web-fork-1 "$other")" ]; done
+echo "fork-1, which the policy does not name, no longer reaches the pod on fork-2"
+[ "$(fetch web-fork-3 "$other")" = web-fork-2 ]
+echo "fork-3, which it names, still does"
+for n in $(seq "$clones"); do
+  vx machine logs "${machine[fork-$n]}" --tail 5000 > "results/fork-$n.log" 2>&1
+  [ "$(grep -c 'sync of network policies failed' "results/fork-$n.log")" = 0 ]
+done
+
 say "times in ms, each from the first call"
 column -t results/times.tsv
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

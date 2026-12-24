@@ -1,0 +1,33 @@
+name: netpol
+on:
+  push:
+    branches: [main, 'try/**']
+    paths: [spike/netpol.sh, .github/workflows/netpol.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: netpol-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  netpol:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [nft, legacy]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IPTABLES_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: install virtax
+        run: bash scripts/install-virtax.sh
+      - name: network policy
+        run: bash spike/netpol.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: netpol-${{ matrix.mode }}
+          path: results/
+          if-no-files-found: ignore

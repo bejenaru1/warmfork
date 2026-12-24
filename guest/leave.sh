@@ -20,6 +20,11 @@ sleep 0.5
 grep -E ' (/run/k3s|/var/lib/kubelet|/run/netns)[^ ]*' /proc/mounts | cut -d' ' -f2 | sort -r | while read -r m; do
   umount -l "$m"
 done
+# The rules for the template's pods would hold for a fork's pods with the same addresses, until its first full sync.
+PATH=$PATH:/bin/aux
+iptables-save | grep -vE 'KUBE-(ROUTER|NWPLCY|POD-FW)' | iptables-restore
+ipset list -n | while read -r set; do ipset destroy "$set"; done
+[ -z "$(iptables-save | grep -E 'KUBE-(ROUTER|NWPLCY|POD-FW)'; ipset list -n)" ] || { echo "network policy rules are still here"; exit 1; }
 for link in flannel.1 cni0; do ip link delete "$link" 2>/dev/null; done
 state=/var/lib/rancher/k3s/agent
 find $state -maxdepth 1 -type f -exec rm -f {} +
