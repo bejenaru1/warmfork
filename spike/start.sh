@@ -42,6 +42,15 @@ join() { # name address token
   printf 'WF_NAME=%s\nWF_ADDRESS=%s\nWF_SERVER=https://%s:6443\nWF_TOKEN=%s\n' "$1" "$2" "$server_at" "$3" |
     vx machine exec "${machine[$1]}" --input -- sh -c 'umask 077; cat > /run/warmfork/new && mv /run/warmfork/new /run/warmfork/join'
 }
+# What the host did meanwhile: share of its processors in use, and share of the time in which something waited for a
+# processor, for the disk or for memory.
+usage() { awk '/^cpu /{ busy = $2 + $3 + $4 + $7 + $8 + $9; print busy, busy + $5 + $6 }' /proc/stat; cat /proc/uptime
+  for what in cpu io memory; do sed -n 's/^some.*total=//p' /proc/pressure/$what 2> /dev/null || echo 0; done; }
+used() { # name, before: a line for results/host.tsv
+  paste -sd' ' <(echo "$2") <(usage) | awk -v name="$1" '{ us = ($10 - $3) * 1e4
+    printf "%s\t%d%% of the processors\twaiting for cpu %d%%, io %d%%, memory %d%%\n", name, 100 * ($8 - $1) / ($9 - $2),
+      ($12 - $5) / us, ($13 - $6) / us, ($14 - $7) / us }' | tee -a results/host.tsv
+}
 token() { inside server k3s token create --ttl 1h | tr -d '\r\n'; }
 pod() { # node
   kube run "web-$1" --image="$busybox" --overrides="{\"spec\":{\"nodeName\":\"$1\",\"terminationGracePeriodSeconds\":0}}" \
@@ -100,15 +109,6 @@ for n in $(seq "$rounds"); do
   done
 done
 
-# What the host did meanwhile: share of its processors in use, and share of the time in which something waited for a
-# processor, for the disk or for memory.
-usage() { awk '/^cpu /{ busy = $2 + $3 + $4 + $7 + $8 + $9; print busy, busy + $5 + $6 }' /proc/stat; cat /proc/uptime
-  for what in cpu io memory; do sed -n 's/^some.*total=//p' /proc/pressure/$what 2> /dev/null || echo 0; done; }
-used() { # name, before: a line for results/host.tsv
-  paste -sd' ' <(echo "$2") <(usage) | awk -v name="$1" '{ us = ($10 - $3) * 1e4
-    printf "%s\t%d%% of the processors\twaiting for cpu %d%%, io %d%%, memory %d%%\n", name, 100 * ($8 - $1) / ($9 - $2),
-      ($12 - $5) / us, ($13 - $6) / us, ($14 - $7) / us }' | tee -a results/host.tsv
-}
 one_of_three() { # variant name address token
   local boot
   boot=$(vx disk copy "${disk[$1]}" --name "$2" --json | jq -r .id)
